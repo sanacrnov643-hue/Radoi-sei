@@ -1,0 +1,534 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Create project files
+        run: |
+          mkdir -p .
+          cat > settings.gradle <<'RTTS_EOF_0'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "RadioTTS"
+          include ':app'
+          RTTS_EOF_0
+
+          mkdir -p .
+          cat > build.gradle <<'RTTS_EOF_1'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          RTTS_EOF_1
+
+          mkdir -p .
+          cat > gradle.properties <<'RTTS_EOF_2'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=false
+          RTTS_EOF_2
+
+          mkdir -p app
+          cat > app/build.gradle <<'RTTS_EOF_3'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.radiotts.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.radiotts.app"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              buildTypes {
+                  release { minifyEnabled false }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          RTTS_EOF_3
+
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'RTTS_EOF_4'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <queries>
+                  <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+              </queries>
+              <application
+                  android:label="Радио-озвучка"
+                  android:icon="@drawable/ic_launcher"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          RTTS_EOF_4
+
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'RTTS_EOF_5'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="96dp" android:height="96dp"
+              android:viewportWidth="96" android:viewportHeight="96">
+              <path android:fillColor="#111111" android:pathData="M0,0h96v96h-96z"/>
+              <path android:fillColor="#E53935" android:pathData="M16,38h64v40h-64z"/>
+              <path android:fillColor="#111111" android:pathData="M26,58a11,11 0 1,0 22,0a11,11 0 1,0 -22,0"/>
+              <path android:fillColor="#111111" android:pathData="M58,52a5,5 0 1,0 10,0a5,5 0 1,0 -10,0"/>
+              <path android:fillColor="#111111" android:pathData="M56,66h18v4h-18z"/>
+              <path android:strokeColor="#E53935" android:strokeWidth="3" android:pathData="M62,38L78,16"/>
+          </vector>
+          RTTS_EOF_5
+
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/index.html <<'RTTS_EOF_6'
+          <!DOCTYPE html>
+          <html lang="ru"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Радио-озвучка</title>
+          <style>
+          :root{--bg:#111;--card:#1c1c1e;--tx:#eee;--mut:#999;--ac:#e53935}
+          *{box-sizing:border-box}
+          body{margin:0 auto;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;padding:16px;max-width:640px}
+          h1{font-size:20px;margin:4px 0 12px}
+          .card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+          label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+          textarea,select,input[type=text],input[type=password]{width:100%;background:#000;color:var(--tx);border:1px solid #333;border-radius:10px;padding:10px;font:inherit}
+          textarea{min-height:150px;resize:vertical}
+          input[type=range]{width:100%;accent-color:var(--ac)}
+          button{background:var(--ac);color:#fff;border:0;border-radius:12px;padding:14px;font:inherit;font-weight:600;width:100%;margin-top:10px}
+          button.sec{background:#333}
+          button:disabled{opacity:.5}
+          .chips{display:flex;gap:8px;flex-wrap:wrap}
+          .chip{flex:1;min-width:70px;padding:10px;background:#333;border-radius:10px;text-align:center;border:2px solid transparent}
+          .chip.on{border-color:var(--ac)}
+          audio{width:100%;margin-top:10px}
+          #st{color:var(--mut);font-size:14px;margin-top:8px;min-height:20px}
+          .hide{display:none}
+          </style></head>
+          <body>
+          <h1>📻 Радио-озвучка</h1>
+
+          <div class="card">
+            <label>Текст</label>
+            <textarea id="txt" placeholder="Вставь текст сюда"></textarea>
+          </div>
+
+          <div class="card">
+            <label>Голос</label>
+            <select id="eng">
+              <option value="and">Встроенный голос телефона</option>
+              <option value="el">ElevenLabs (нейроголос, нужен ключ)</option>
+            </select>
+
+            <div id="bAnd">
+              <label>Выбор голоса</label>
+              <select id="voice"></select>
+              <label>Скорость</label>
+              <input type="range" id="rate" min="0.5" max="1.5" step="0.05" value="1">
+              <label>Тон</label>
+              <input type="range" id="pitch" min="0.5" max="1.5" step="0.05" value="1">
+            </div>
+
+            <div id="bEl" class="hide">
+              <label>API-ключ ElevenLabs</label>
+              <input type="password" id="key" placeholder="xi-api-key">
+              <label>ID голоса (скопируй из своего аккаунта ElevenLabs)</label>
+              <input type="text" id="vid" value="JBFqnCBsd6RMkjVDRZzb">
+              <label>Стабильность (меньше = эмоциональнее)</label>
+              <input type="range" id="stab" min="0" max="1" step="0.05" value="0.5">
+            </div>
+          </div>
+
+          <div class="card">
+            <label>Эффект</label>
+            <div class="chips" id="chips"></div>
+            <label>Хрип</label>
+            <input type="range" id="dist" min="0" max="1" step="0.05" value="0.45">
+            <label>Шум и потрескивание</label>
+            <input type="range" id="noise" min="0" max="1" step="0.05" value="0.35">
+          </div>
+
+          <button id="go">Озвучить</button>
+          <div id="st"></div>
+          <audio id="au" controls class="hide"></audio>
+          <button id="save" class="sec hide">Сохранить аудиофайл</button>
+
+          <script>
+          const $=id=>document.getElementById(id);
+          const PRE={radio:{hp:350,lp:3200,dist:.45,noise:.35},phone:{hp:400,lp:3400,dist:.12,noise:.15},walkie:{hp:550,lp:2600,dist:.8,noise:.5},none:null};
+          const NAMES=[['radio','Радио'],['phone','Телефон'],['walkie','Рация'],['none','Без эффекта']];
+          const RATE=24000;
+          let preset='radio',lastBlob=null,uid=0;const pend={};
+
+          function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+          function st(t){$('st').textContent=t}
+
+          /* сохранение настроек */
+          ['eng','key','vid','stab','rate','pitch','dist','noise'].forEach(id=>{
+            const s=ls('s_'+id);if(s!==null&&s!==undefined)$(id).value=s;
+            $(id).addEventListener('input',()=>ls('s_'+id,$(id).value));
+          });
+          preset=ls('s_preset')||'radio';
+
+          /* чипы эффектов */
+          function drawChips(){
+            $('chips').innerHTML='';
+            NAMES.forEach(([k,n])=>{
+              const d=document.createElement('div');
+              d.className='chip'+(k===preset?' on':'');d.textContent=n;
+              d.onclick=()=>{
+                preset=k;ls('s_preset',k);
+                if(PRE[k]){$('dist').value=PRE[k].dist;$('noise').value=PRE[k].noise;ls('s_dist',$('dist').value);ls('s_noise',$('noise').value)}
+                drawChips();
+              };
+              $('chips').appendChild(d);
+            });
+          }
+          drawChips();
+
+          /* переключение движка */
+          function showEng(){const el=$('eng').value==='el';$('bAnd').classList.toggle('hide',el);$('bEl').classList.toggle('hide',!el)}
+          $('eng').addEventListener('change',showEng);showEng();
+
+          /* список голосов телефона */
+          let vTries=0;
+          window.onVoices=()=>{
+            if(!window.Android)return;
+            let v=[];try{v=JSON.parse(Android.getVoices())}catch(e){}
+            if(!v.length){if(vTries++<12)setTimeout(window.onVoices,700);return}
+            v.sort((a,b)=>(b.lang.startsWith('ru')-a.lang.startsWith('ru'))||a.name.localeCompare(b.name));
+            const cur=$('voice').value||ls('s_voice');
+            $('voice').innerHTML='';
+            v.forEach(x=>{const o=document.createElement('option');o.value=x.name;o.textContent=x.name+' ('+x.lang+')'+(x.net?' ☁':'');$('voice').appendChild(o)});
+            if(cur)$('voice').value=cur;
+          };
+          $('voice').addEventListener('change',()=>ls('s_voice',$('voice').value));
+          window.onVoices();
+
+          /* ответ от встроенного синтезатора */
+          function b64ToBuf(b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer}
+          window.onSynth=(id,err,b64)=>{
+            const p=pend[id];if(!p)return;delete pend[id];
+            err?p.rej(new Error('Ошибка синтезатора: '+err)):p.res(b64ToBuf(b64));
+          };
+          function andChunk(text){
+            return new Promise((res,rej)=>{
+              if(!window.Android){rej(new Error('Встроенный голос работает только в приложении'));return}
+              const id='u'+(++uid);pend[id]={res,rej};
+              setTimeout(()=>{if(pend[id]){delete pend[id];rej(new Error('Синтезатор не ответил'))}},90000);
+              Android.synth(id,text,$('voice').value||'',+$('rate').value,+$('pitch').value);
+            });
+          }
+          async function elChunk(text){
+            const r=await fetch('https://api.elevenlabs.io/v1/text-to-speech/'+encodeURIComponent($('vid').value.trim())+'?output_format=mp3_44100_128',{
+              method:'POST',
+              headers:{'xi-api-key':$('key').value.trim(),'Content-Type':'application/json'},
+              body:JSON.stringify({text:text,model_id:'eleven_multilingual_v2',voice_settings:{stability:+$('stab').value,similarity_boost:0.75}})
+            });
+            if(!r.ok){let m='';try{m=(await r.text()).slice(0,200)}catch(e){}throw new Error('ElevenLabs '+r.status+' '+m)}
+            return r.arrayBuffer();
+          }
+
+          /* разбивка текста на куски */
+          function chunks(t,max){
+            const parts=t.replace(/\r/g,'').split(/(?<=[.!?…\n])/);
+            const out=[];let cur='';
+            for(let p of parts){
+              while(p.length>max){if(cur){out.push(cur);cur=''}out.push(p.slice(0,max));p=p.slice(max)}
+              if((cur+p).length>max){out.push(cur);cur=p}else cur+=p;
+            }
+            if(cur.trim())out.push(cur);
+            return out.map(s=>s.trim()).filter(Boolean);
+          }
+
+          /* эффект радио */
+          function curve(a){const n=1024,c=new Float32Array(n),k=1+a*40;for(let i=0;i<n;i++){const x=i*2/n-1;c[i]=Math.tanh(k*x)/Math.tanh(k)}return c}
+          function normalize(d,peak){let m=0;for(let i=0;i<d.length;i++){const a=Math.abs(d[i]);if(a>m)m=a}if(m>0){const g=peak/m;for(let i=0;i<d.length;i++)d[i]*=g}return d}
+          async function applyFx(data){
+            const p=PRE[preset];if(!p)return data;
+            const off=new OfflineAudioContext(1,data.length,RATE);
+            const buf=off.createBuffer(1,data.length,RATE);buf.copyToChannel(data,0);
+            const src=off.createBufferSource();src.buffer=buf;
+            const f=(type,fr,q,g)=>{const x=off.createBiquadFilter();x.type=type;x.frequency.value=fr;if(q)x.Q.value=q;if(g)x.gain.value=g;return x};
+            const hp=f('highpass',p.hp,.8),lp=f('lowpass',p.lp,.8),pk=f('peaking',1400,1,5);
+            const ws=off.createWaveShaper();ws.curve=curve(+$('dist').value);ws.oversample='2x';
+            const comp=off.createDynamicsCompressor();
+            comp.threshold.value=-30;comp.ratio.value=8;comp.attack.value=.003;comp.release.value=.15;
+            const g=off.createGain();g.gain.value=1.3;
+            src.connect(hp);hp.connect(pk);pk.connect(ws);ws.connect(lp);lp.connect(comp);comp.connect(g);g.connect(off.destination);
+            /* шум и потрескивание */
+            const nb=off.createBuffer(1,data.length,RATE),nd=nb.getChannelData(0);
+            for(let i=0;i<nd.length;i++){
+              nd[i]=Math.random()*2-1;
+              if(Math.random()<0.0002)nd[i]+=(Math.random()<.5?-1:1)*(2+Math.random()*4);
+            }
+            const ns=off.createBufferSource();ns.buffer=nb;
+            const nh=f('highpass',300,.7),nl=f('lowpass',3800,.7);
+            const ng=off.createGain();ng.gain.value=+$('noise').value*0.12;
+            ns.connect(nh);nh.connect(nl);nl.connect(ng);ng.connect(off.destination);
+            src.start();ns.start();
+            const r=await off.startRendering();
+            return r.getChannelData(0).slice();
+          }
+
+          /* WAV */
+          function wav(f,rate){
+            const n=f.length,buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+            const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+            w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');
+            v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+            v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+            w(36,'data');v.setUint32(40,n*2,true);
+            for(let i=0;i<n;i++){const s=Math.max(-1,Math.min(1,f[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}
+            return new Blob([buf],{type:'audio/wav'});
+          }
+
+          /* главная кнопка */
+          $('go').onclick=async()=>{
+            const text=$('txt').value.trim();
+            if(!text){st('Сначала вставь текст');return}
+            const eng=$('eng').value;
+            if(eng==='el'&&!$('key').value.trim()){st('Введи API-ключ ElevenLabs');return}
+            $('go').disabled=true;$('au').classList.add('hide');$('save').classList.add('hide');
+            try{
+              const parts=chunks(text,eng==='el'?2500:700);
+              const AC=window.AudioContext||window.webkitAudioContext;
+              const ctx=new AC({sampleRate:RATE});
+              const bufs=[];
+              for(let i=0;i<parts.length;i++){
+                st('Озвучка '+(i+1)+' из '+parts.length+'…');
+                const raw=eng==='el'?await elChunk(parts[i]):await andChunk(parts[i]);
+                bufs.push(await ctx.decodeAudioData(raw));
+              }
+              ctx.close();
+              st('Обработка звука…');
+              const pad=Math.round(RATE*.5),gap=Math.round(RATE*.15);
+              let total=pad*2;bufs.forEach((b,i)=>total+=b.length+(i?gap:0));
+              let data=new Float32Array(total),pos=pad;
+              bufs.forEach((b,i)=>{if(i)pos+=gap;data.set(b.getChannelData(0),pos);pos+=b.length});
+              normalize(data,.9);
+              data=await applyFx(data);
+              normalize(data,.9);
+              lastBlob=wav(data,RATE);
+              $('au').src=URL.createObjectURL(lastBlob);
+              $('au').classList.remove('hide');$('save').classList.remove('hide');
+              st('Готово');
+            }catch(e){st(String(e.message||e))}
+            $('go').disabled=false;
+          };
+
+          /* сохранение файла */
+          $('save').onclick=async()=>{
+            if(!lastBlob)return;
+            const name='voice_'+Date.now()+'.wav';
+            if(window.Android&&Android.saveFile){
+              const b64=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(',')[1]);fr.readAsDataURL(lastBlob)});
+              Android.saveFile(name,'audio/wav',b64);
+            }else{
+              const a=document.createElement('a');a.href=URL.createObjectURL(lastBlob);a.download=name;a.click();
+            }
+          };
+          </script>
+          </body></html>
+          RTTS_EOF_6
+
+          mkdir -p app/src/main/java/com/radiotts/app
+          cat > app/src/main/java/com/radiotts/app/MainActivity.java <<'RTTS_EOF_7'
+          package com.radiotts.app;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.speech.tts.TextToSpeech;
+          import android.speech.tts.UtteranceProgressListener;
+          import android.speech.tts.Voice;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Toast;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.OutputStream;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+              private TextToSpeech tts;
+              private boolean ttsReady = false;
+              private byte[] pendingBytes;
+              private static final int REQ_SAVE = 42;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  web.setWebViewClient(new WebViewClient());
+                  web.setWebChromeClient(new WebChromeClient());
+                  web.addJavascriptInterface(new Bridge(), "Android");
+
+                  tts = new TextToSpeech(this, status -> {
+                      ttsReady = (status == TextToSpeech.SUCCESS);
+                      runOnUiThread(() -> web.evaluateJavascript("window.onVoices&&window.onVoices()", null));
+                  });
+                  tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                      @Override public void onStart(String id) { }
+                      @Override public void onDone(String id) { deliver(id, null); }
+                      @Override public void onError(String id) { deliver(id, "error"); }
+                  });
+
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              private byte[] readAll(File f) throws Exception {
+                  try (FileInputStream in = new FileInputStream(f)) {
+                      ByteArrayOutputStream out = new ByteArrayOutputStream();
+                      byte[] buf = new byte[65536];
+                      int n;
+                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                      return out.toByteArray();
+                  }
+              }
+
+              private void deliver(String id, String err) {
+                  String b64 = "";
+                  String e = err;
+                  if (e == null) {
+                      try {
+                          File f = new File(getCacheDir(), id + ".wav");
+                          b64 = Base64.encodeToString(readAll(f), Base64.NO_WRAP);
+                          f.delete();
+                      } catch (Exception ex) {
+                          e = "read";
+                      }
+                  }
+                  final String js = "window.onSynth(" + JSONObject.quote(id) + ","
+                          + JSONObject.quote(e == null ? "" : e) + ",'" + b64 + "')";
+                  runOnUiThread(() -> web.evaluateJavascript(js, null));
+              }
+
+              class Bridge {
+                  @JavascriptInterface
+                  public String getVoices() {
+                      JSONArray arr = new JSONArray();
+                      try {
+                          if (ttsReady && tts.getVoices() != null) {
+                              for (Voice v : tts.getVoices()) {
+                                  JSONObject o = new JSONObject();
+                                  o.put("name", v.getName());
+                                  o.put("lang", v.getLocale().toLanguageTag());
+                                  o.put("net", v.isNetworkConnectionRequired());
+                                  arr.put(o);
+                              }
+                          }
+                      } catch (Exception ignored) { }
+                      return arr.toString();
+                  }
+
+                  @JavascriptInterface
+                  public void synth(String id, String text, String voice, double rate, double pitch) {
+                      if (!ttsReady) { deliver(id, "tts"); return; }
+                      try {
+                          if (voice != null && !voice.isEmpty() && tts.getVoices() != null) {
+                              for (Voice v : tts.getVoices()) {
+                                  if (v.getName().equals(voice)) { tts.setVoice(v); break; }
+                              }
+                          }
+                          tts.setSpeechRate((float) rate);
+                          tts.setPitch((float) pitch);
+                          File f = new File(getCacheDir(), id + ".wav");
+                          int r = tts.synthesizeToFile(text, null, f, id);
+                          if (r != TextToSpeech.SUCCESS) deliver(id, "synth");
+                      } catch (Exception e) {
+                          deliver(id, "synth");
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void saveFile(String name, String mime, String b64) {
+                      pendingBytes = Base64.decode(b64, Base64.DEFAULT);
+                      final Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                      i.addCategory(Intent.CATEGORY_OPENABLE);
+                      i.setType(mime);
+                      i.putExtra(Intent.EXTRA_TITLE, name);
+                      runOnUiThread(() -> startActivityForResult(i, REQ_SAVE));
+                  }
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (req == REQ_SAVE && res == RESULT_OK && data != null && data.getData() != null && pendingBytes != null) {
+                      try (OutputStream os = getContentResolver().openOutputStream(data.getData())) {
+                          os.write(pendingBytes);
+                          Toast.makeText(this, "Файл сохранён", Toast.LENGTH_SHORT).show();
+                      } catch (Exception e) {
+                          Toast.makeText(this, "Не удалось сохранить файл", Toast.LENGTH_LONG).show();
+                      }
+                  }
+                  pendingBytes = null;
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (tts != null) { tts.shutdown(); }
+                  super.onDestroy();
+              }
+          }
+          RTTS_EOF_7
+
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RadioTTS-apk
+          path: app/build/outputs/apk/debug/app-debug.apk

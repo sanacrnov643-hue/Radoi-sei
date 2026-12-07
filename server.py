@@ -1,24 +1,19 @@
-
+import io
 import logging
+import wave
 
+import lameenc
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-import edge_tts
+from piper_runner import synthesize
 
-
-# Настройка журналирования ошибок для Render
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("RadioTTS")
 
-
-app = FastAPI(
-    title="RadioTTS Edge TTS Backend",
-    version="1.0.0"
-)
-
+app = FastAPI(title="RadioTTS Piper Backend", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -32,22 +27,13 @@ app.add_middleware(
 class SpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2400)
     voice: str = Field(min_length=3, max_length=100)
-    rate: str = Field(
-        default="+0%",
-        pattern=r"^[+-](?:[0-9]|[1-9][0-9])%$"
-    )
-    pitch: str = Field(
-        default="+0Hz",
-        pattern=r"^[+-](?:[0-9]|[1-9][0-9]|[1-4][0-9][0-9])Hz$"
-    )
+    rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9])%$")
+    pitch: str = Field(default="+0Hz", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|[1-4][0-9][0-9])Hz$")
 
 
 @app.get("/")
 async def root():
-    return {
-        "service": "RadioTTS Edge TTS Backend",
-        "status": "ok"
-    }
+    return {"service": "RadioTTS Piper Backend", "status": "ok"}
 
 
 @app.get("/health")
@@ -57,102 +43,66 @@ async def health():
 
 @app.get("/voices")
 async def voices():
-    try:
-        items = await edge_tts.list_voices()
+    return [
+        {
+            "name": "ru-RU-DmitriNeural",
+            "language": "ru-RU",
+            "gender": "Male",
+        }
+    ]
 
-        return [
-            {
-                "name": item.get("ShortName", ""),
-                "language": item.get("Locale", ""),
-                "gender": item.get("Gender", ""),
-            }
-            for item in items
-            if item.get("ShortName")
-        ]
 
-    except Exception:
-        logger.exception("RadioTTS: Failed to load voices")
+def wav_to_mp3(wav_data: bytes) -> bytes:
+    with wave.open(io.BytesIO(wav_data), "rb") as wav_file:
+        channels = wav_file.getnchannels()
+        sample_rate = wav_file.getframerate()
+        sample_width = wav_file.getsampwidth()
+        pcm_data = wav_file.readframes(wav_file.getnframes())
 
-        raise HTTPException(
-            status_code=502,
-            detail="Не удалось получить список голосов Edge TTS"
-        )
+    if sample_width != 2:
+        raise RuntimeError("Piper returned unsupported WAV format")
+
+    encoder = lameenc.Encoder()
+    encoder.set_bit_rate(128)
+    encoder.set_in_sample_rate(sample_rate)
+    encoder.set_out_sample_rate(sample_rate)
+    encoder.set_channels(channels)
+    encoder.set_quality(5)
+
+    return encoder.encode(pcm_data) + encoder.flush()
 
 
 @app.post("/synthesize")
-async def synthesize(req: SpeechRequest):
-
+async def synthesize_endpoint(req: SpeechRequest):
     text = req.text.strip()
 
     if not text:
-        raise HTTPException(
-            status_code=400,
-            detail="Текст пуст"
-        )
+        raise HTTPException(status_code=400, detail="Текст пуст")
+
+    if req.voice not in (
+        "ru-RU-DmitriNeural",
+        "ru_RU-dmitri-medium",
+    ):
+        raise HTTPException(status_code=400, detail="Неизвестный голос")
 
     try:
-        # Получаем список доступных голосов
-        available = await edge_tts.list_voices()
+        wav_data = synthesize(text)
+        mp3_data = wav_to_mp3(wav_data)
 
-        allowed = {
-            voice.get("ShortName")
-            for voice in available
-        }
+        if not mp3_data:
+            raise RuntimeError("MP3 conversion returned empty audio")
 
-        # Проверяем выбранный голос
-        if req.voice not in allowed:
-            raise HTTPException(
-                status_code=400,
-                detail="Неизвестный голос. Обновите список голосов."
-            )
-
-        # Создаём запрос на синтез речи
-        chunks = bytearray()
-
-        communicate = edge_tts.Communicate(
-            text=text,
-            voice=req.voice,
-            rate=req.rate,
-            pitch=req.pitch,
-        )
-
-        # Получаем аудиоданные
-        async for part in communicate.stream():
-            if part.get("type") == "audio":
-                chunks.extend(part.get("data", b""))
-
-        # Проверяем, вернулось ли аудио
-        if not chunks:
-            logger.error(
-                "RadioTTS: Edge TTS returned empty audio. Voice: %s",
-                req.voice
-            )
-
-            raise HTTPException(
-                status_code=502,
-                detail="Сервис не вернул аудио"
-            )
-
-        # Возвращаем MP3
         return Response(
-            content=bytes(chunks),
+            content=mp3_data,
             media_type="audio/mpeg",
-            headers={
-                "Cache-Control": "no-store"
-            },
+            headers={"Cache-Control": "no-store"},
         )
 
     except HTTPException:
         raise
-
     except Exception:
-        # Записываем настоящую причину ошибки в Render Logs
-        logger.exception(
-            "RadioTTS: Edge TTS synthesis failed. Voice: %s",
-            req.voice
-        )
-
+        logger.exception("RadioTTS Piper synthesis failed")
         raise HTTPException(
             status_code=502,
-            detail="Ошибка при синтезе речи Edge TTS"
+            detail="Ошибка при синтезе речи Piper",
         )

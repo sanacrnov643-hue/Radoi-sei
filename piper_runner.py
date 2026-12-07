@@ -1,6 +1,3 @@
-import gc
-import io
-import wave
 import shutil
 import urllib.request
 from pathlib import Path
@@ -55,18 +52,3 @@ def get_voice():
         _voice = PiperVoice.load(str(MODEL))
 
     return _voice
-
-
-def synthesize(text: str) -> bytes:
-    voice = get_voice()
-    output = io.BytesIO()
-
-    with wave.open(output, "wb") as wav_file:
-        voice.synthesize_wav(text, wav_file)
-
-    result = output.getvalue()
-
-    output.close()
-    gc.collect()
-
-    return result

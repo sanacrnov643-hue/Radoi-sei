@@ -1,28 +1,24 @@
-
-import subprocess
-import tempfile
+import io
+import wave
 from pathlib import Path
+from piper import PiperVoice
 
 MODEL = Path("models/ru_RU-dmitri-medium.onnx")
 
+_voice = None
+
 def synthesize(text: str) -> bytes:
+    global _voice
+
     if not MODEL.exists():
-        raise RuntimeError("Piper voice model not found")
+        raise RuntimeError("Piper model not found")
 
-    with tempfile.TemporaryDirectory() as temp_dir:
-        output = Path(temp_dir) / "speech.wav"
+    if _voice is None:
+        _voice = PiperVoice.load(str(MODEL))
 
-        subprocess.run(
-            [
-                "piper",
-                "--model", str(MODEL),
-                "--output_file", str(output),
-            ],
-            input=text,
-            text=True,
-            capture_output=True,
-            check=True,
-            timeout=120,
-        )
+    output = io.BytesIO()
 
-        return output.read_bytes()
+    with wave.open(output, "wb") as wav_file:
+        _voice.synthesize_wav(text, wav_file)
+
+    return output.getvalue()

@@ -13,7 +13,7 @@ from piper_runner import synthesize
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("RadioTTS")
 
-app = FastAPI(title="RadioTTS Piper Backend", version="2.0.0")
+app = FastAPI(title="RadioTTS Piper Backend", version="2.0.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -69,7 +69,7 @@ def wav_to_mp3(wav_data: bytes) -> bytes:
     encoder.set_channels(channels)
     encoder.set_quality(5)
 
-    return encoder.encode(pcm_data) + encoder.flush()
+    return bytes(encoder.encode(pcm_data) + encoder.flush())
 
 
 @app.post("/synthesize")
@@ -93,7 +93,7 @@ async def synthesize_endpoint(req: SpeechRequest):
             raise RuntimeError("MP3 conversion returned empty audio")
 
         return Response(
-            content=mp3_data,
+            content=bytes(mp3_data),
             media_type="audio/mpeg",
             headers={"Cache-Control": "no-store"},
         )

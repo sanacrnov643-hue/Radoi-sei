@@ -1,6 +1,8 @@
 import io
-import logging
+import gc
 import wave
+import logging
+import tempfile
 
 import lameenc
 from fastapi import FastAPI, HTTPException
@@ -8,12 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from piper_runner import synthesize
+from piper_runner import get_voice
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("RadioTTS")
 
-app = FastAPI(title="RadioTTS Piper Backend", version="2.0.1")
+app = FastAPI(title="RadioTTS Piper Backend", version="2.1.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -25,10 +27,10 @@ app.add_middleware(
 
 
 class SpeechRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=2400)
+    text: str = Field(min_length=1, max_length=12000)
     voice: str = Field(min_length=3, max_length=100)
-    rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9])%$")
-    pitch: str = Field(default="+0Hz", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|[1-4][0-9][0-9])Hz$")
+    rate: str = Field(default="+0%")
+    pitch: str = Field(default="+0Hz")
 
 
 @app.get("/")
@@ -43,33 +45,81 @@ async def health():
 
 @app.get("/voices")
 async def voices():
-    return [
-        {
-            "name": "ru-RU-DmitriNeural",
-            "language": "ru-RU",
-            "gender": "Male",
-        }
-    ]
+    return [{
+        "name": "ru-RU-DmitriNeural",
+        "language": "ru-RU",
+        "gender": "Male",
+    }]
 
 
-def wav_to_mp3(wav_data: bytes) -> bytes:
-    with wave.open(io.BytesIO(wav_data), "rb") as wav_file:
-        channels = wav_file.getnchannels()
-        sample_rate = wav_file.getframerate()
-        sample_width = wav_file.getsampwidth()
-        pcm_data = wav_file.readframes(wav_file.getnframes())
+def split_text(text, limit=400):
+    words = text.split()
+    chunks = []
+    current = ""
 
-    if sample_width != 2:
-        raise RuntimeError("Piper returned unsupported WAV format")
+    for word in words:
+        candidate = (current + " " + word).strip()
 
-    encoder = lameenc.Encoder()
-    encoder.set_bit_rate(128)
-    encoder.set_in_sample_rate(sample_rate)
-    encoder.set_out_sample_rate(sample_rate)
-    encoder.set_channels(channels)
-    encoder.set_quality(5)
+        if len(candidate) > limit and current:
+            chunks.append(current)
+            current = word
+        else:
+            current = candidate
 
-    return bytes(encoder.encode(pcm_data) + encoder.flush())
+    if current:
+        chunks.append(current)
+
+    return chunks
+
+
+def synthesize_mp3(text):
+    voice = get_voice()
+    encoder = None
+
+    with tempfile.TemporaryFile() as output:
+        for chunk in split_text(text):
+            wav_buffer = io.BytesIO()
+
+            with wave.open(wav_buffer, "wb") as wav_file:
+                voice.synthesize_wav(chunk, wav_file)
+
+            wav_buffer.seek(0)
+
+            with wave.open(wav_buffer, "rb") as wav_file:
+                channels = wav_file.getnchannels()
+                sample_rate = wav_file.getframerate()
+                sample_width = wav_file.getsampwidth()
+                pcm_data = wav_file.readframes(wav_file.getnframes())
+
+            if sample_width != 2:
+                raise RuntimeError("Unsupported WAV format")
+
+            if encoder is None:
+                encoder = lameenc.Encoder()
+                encoder.set_bit_rate(128)
+                encoder.set_in_sample_rate(sample_rate)
+                encoder.set_out_sample_rate(sample_rate)
+                encoder.set_channels(channels)
+                encoder.set_quality(5)
+
+            encoded = encoder.encode(pcm_data)
+
+            if encoded:
+                output.write(encoded)
+
+            wav_buffer.close()
+            del pcm_data, encoded, wav_buffer
+            gc.collect()
+
+        if encoder is None:
+            raise RuntimeError("No audio generated")
+
+        final_data = encoder.flush()
+        if final_data:
+            output.write(final_data)
+
+        output.seek(0)
+        return output.read()
 
 
 @app.post("/synthesize")
@@ -86,14 +136,13 @@ async def synthesize_endpoint(req: SpeechRequest):
         raise HTTPException(status_code=400, detail="Неизвестный голос")
 
     try:
-        wav_data = synthesize(text)
-        mp3_data = wav_to_mp3(wav_data)
+        mp3_data = synthesize_mp3(text)
 
         if not mp3_data:
-            raise RuntimeError("MP3 conversion returned empty audio")
+            raise RuntimeError("Empty MP3")
 
         return Response(
-            content=bytes(mp3_data),
+            content=mp3_data,
             media_type="audio/mpeg",
             headers={"Cache-Control": "no-store"},
         )
@@ -101,7 +150,7 @@ async def synthesize_endpoint(req: SpeechRequest):
     except HTTPException:
         raise
     except Exception:
-        logger.exception("RadioTTS Piper synthesis failed")
+        logger.exception("RadioTTS synthesis failed")
         raise HTTPException(
             status_code=502,
             detail="Ошибка при синтезе речи Piper",

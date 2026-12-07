@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APK RadioTTS 2.2
 
 on:
   push:
@@ -60,8 +60,8 @@ jobs:
                   applicationId "com.radiotts.app"
                   minSdk 24
                   targetSdk 34
-                  versionCode 2
-                  versionName "2.0"
+                  versionCode 3
+                  versionName "2.2"
               }
               buildTypes {
                   release { minifyEnabled false }
@@ -195,6 +195,23 @@ jobs:
           </div>
 
           <div class="card">
+            <label>Управление голосом</label>
+            <label>Скорость речи: <span id="speedVal">1.00×</span></label>
+            <input type="range" id="speed" min="0.80" max="1.20" step="0.01" value="1">
+            <label>Высота голоса: <span id="toneVal">0</span> полутона</label>
+            <input type="range" id="tonePitch" min="-4" max="4" step="0.5" value="0">
+            <label>Громкость: <span id="volumeVal">100%</span></label>
+            <input type="range" id="volume" min="50" max="150" step="5" value="100">
+            <label>Чёткость речи: <span id="clarityVal">50%</span></label>
+            <input type="range" id="clarity" min="0" max="100" step="5" value="50">
+            <label>Тёплый тембр: <span id="warmthVal">50%</span></label>
+            <input type="range" id="warmth" min="0" max="100" step="5" value="50">
+            <label>Выразительность и паузы: <span id="expressionVal">50%</span></label>
+            <input type="range" id="expression" min="0" max="100" step="5" value="50">
+            <div style="font-size:12px;color:var(--mut);margin-top:8px">Скорость и высота обрабатываются отдельно. Выразительность меняет динамику и паузы; настоящие эмоциональные интонации зависят от возможностей выбранного TTS-голоса.</div>
+          </div>
+
+          <div class="card">
             <label>Эффект</label>
             <div class="chips" id="chips"></div>
             <label>Хрип</label>
@@ -221,10 +238,19 @@ jobs:
           function st(t){$('st').textContent=t}
 
           /* сохранение настроек */
-          ['eng','key','vid','stab','rate','pitch','dist','noise','edgeUrl','edgeRate','edgePitch','delivery'].forEach(id=>{
+          ['eng','key','vid','stab','rate','pitch','dist','noise','edgeUrl','edgeRate','edgePitch','delivery','speed','tonePitch','volume','clarity','warmth','expression'].forEach(id=>{
             const s=ls('s_'+id);if(s!==null&&s!==undefined)$(id).value=s;
-            $(id).addEventListener('input',()=>ls('s_'+id,$(id).value));
+            $(id).addEventListener('input',()=>{ls('s_'+id,$(id).value);updateVoiceLabels()});
           });
+          function updateVoiceLabels(){
+            $('speedVal').textContent=(+$('speed').value).toFixed(2)+'×';
+            $('toneVal').textContent=(+$('tonePitch').value>0?'+':'')+$('tonePitch').value;
+            $('volumeVal').textContent=$('volume').value+'%';
+            $('clarityVal').textContent=$('clarity').value+'%';
+            $('warmthVal').textContent=$('warmth').value+'%';
+            $('expressionVal').textContent=$('expression').value+'%';
+          }
+          updateVoiceLabels();
           preset=ls('s_preset')||'radio';
 
           /* чипы эффектов */
@@ -356,31 +382,86 @@ jobs:
           /* эффект радио */
           function curve(a){const n=1024,c=new Float32Array(n),k=1+a*40;for(let i=0;i<n;i++){const x=i*2/n-1;c[i]=Math.tanh(k*x)/Math.tanh(k)}return c}
           function normalize(d,peak){let m=0;for(let i=0;i<d.length;i++){const a=Math.abs(d[i]);if(a>m)m=a}if(m>0){const g=peak/m;for(let i=0;i<d.length;i++)d[i]*=g}return d}
+          /* Изменение темпа с сохранением высоты: WSOLA */
+          function timeStretch(input,factor){
+            if(Math.abs(factor-1)<0.002||input.length<=512)return input;
+            const frame=512,overlap=256,hop=256,search=48;
+            const target=Math.max(1,Math.round(input.length*factor));
+            const out=new Float32Array(target+frame);
+            const first=Math.min(frame,input.length);
+            out.set(input.subarray(0,first),0);
+            let previous=0;
+            for(let outPos=hop;outPos<target;outPos+=hop){
+              const expected=Math.round(previous+hop/factor);
+              const lo=Math.max(0,expected-search);
+              const hi=Math.min(input.length-frame,expected+search);
+              let best=Math.max(0,Math.min(input.length-frame,expected));
+              let bestScore=-Infinity;
+              for(let candidate=lo;candidate<=hi;candidate+=2){
+                let score=0;
+                for(let j=0;j<overlap;j+=4)score+=out[outPos+j]*input[candidate+j];
+                if(score>bestScore){bestScore=score;best=candidate}
+              }
+              for(let j=0;j<overlap&&outPos+j<out.length;j++){
+                const a=j/overlap;
+                out[outPos+j]=out[outPos+j]*(1-a)+input[best+j]*a;
+              }
+              const tail=Math.min(frame-overlap,out.length-(outPos+overlap));
+              if(tail>0)out.set(input.subarray(best+overlap,best+overlap+tail),outPos+overlap);
+              previous=best;
+            }
+            return out.slice(0,target);
+          }
+          function resamplePitch(input,semitones){
+            if(Math.abs(semitones)<0.01)return input;
+            const factor=Math.pow(2,semitones/12);
+            const len=Math.max(1,Math.round(input.length/factor));
+            const out=new Float32Array(len);
+            for(let i=0;i<len;i++){
+              const x=i*factor, a=Math.min(input.length-1,Math.floor(x)), b=Math.min(input.length-1,a+1), f=x-a;
+              out[i]=input[a]*(1-f)+input[b]*f;
+            }
+            return timeStretch(out,factor);
+          }
+          function shapeVoice(data){
+            const speed=+$('speed').value;
+            let out=timeStretch(data,1/speed);
+            out=resamplePitch(out,+$('tonePitch').value);
+            return out;
+          }
           async function applyFx(data){
-            const p=PRE[preset];if(!p)return data;
+            const p=PRE[preset];
+            const clarity=(+$('clarity').value-50)/50;
+            const warmth=(+$('warmth').value-50)/50;
+            const expression=+$('expression').value/100;
             const off=new OfflineAudioContext(1,data.length,RATE);
             const buf=off.createBuffer(1,data.length,RATE);buf.copyToChannel(data,0);
             const src=off.createBufferSource();src.buffer=buf;
-            const f=(type,fr,q,g)=>{const x=off.createBiquadFilter();x.type=type;x.frequency.value=fr;if(q)x.Q.value=q;if(g)x.gain.value=g;return x};
-            const hp=f('highpass',p.hp,.8),lp=f('lowpass',p.lp,.8),pk=f('peaking',1400,1,5);
-            const ws=off.createWaveShaper();ws.curve=curve(+$('dist').value);ws.oversample='2x';
+            const f=(type,fr,q,g)=>{const x=off.createBiquadFilter();x.type=type;x.frequency.value=fr;if(q)x.Q.value=q;if(g!==undefined)x.gain.value=g;return x};
+            let node=src;
+            if(p){const hp=f('highpass',p.hp,.8),lp=f('lowpass',p.lp,.8),pk=f('peaking',1400,1,3);node.connect(hp);hp.connect(pk);pk.connect(lp);node=lp;}
+            const low=f('lowshelf',180,0,warmth*7);node.connect(low);node=low;
+            const high=f('highshelf',3200,0,clarity*8);node.connect(high);node=high;
+            const presence=f('peaking',2600,1.1,clarity*3);node.connect(presence);node=presence;
+            if(p&&+$('dist').value>0){const ws=off.createWaveShaper();ws.curve=curve(+$('dist').value);ws.oversample='2x';node.connect(ws);node=ws;}
             const comp=off.createDynamicsCompressor();
-            comp.threshold.value=-30;comp.ratio.value=8;comp.attack.value=.003;comp.release.value=.15;
-            const g=off.createGain();g.gain.value=1.3;
-            src.connect(hp);hp.connect(pk);pk.connect(ws);ws.connect(lp);lp.connect(comp);comp.connect(g);g.connect(off.destination);
-            /* шум и потрескивание */
-            const nb=off.createBuffer(1,data.length,RATE),nd=nb.getChannelData(0);
-            for(let i=0;i<nd.length;i++){
-              nd[i]=Math.random()*2-1;
-              if(Math.random()<0.0002)nd[i]+=(Math.random()<.5?-1:1)*(2+Math.random()*4);
+            comp.threshold.value=-24-expression*12;comp.ratio.value=2+expression*5;comp.attack.value=.004;comp.release.value=.12+expression*.12;
+            node.connect(comp);comp.connect(off.destination);
+            if(p&&+$('noise').value>0){
+              const nb=off.createBuffer(1,data.length,RATE),nd=nb.getChannelData(0);
+              for(let i=0;i<nd.length;i++){nd[i]=Math.random()*2-1;if(Math.random()<0.0002)nd[i]+=(Math.random()<.5?-1:1)*(2+Math.random()*4)}
+              const ns=off.createBufferSource();ns.buffer=nb;
+              const nh=f('highpass',300,.7),nl=f('lowpass',3800,.7),ng=off.createGain();
+              ng.gain.value=+$('noise').value*0.12;ns.connect(nh);nh.connect(nl);nl.connect(ng);ng.connect(off.destination);ns.start();
             }
-            const ns=off.createBufferSource();ns.buffer=nb;
-            const nh=f('highpass',300,.7),nl=f('lowpass',3800,.7);
-            const ng=off.createGain();ng.gain.value=+$('noise').value*0.12;
-            ns.connect(nh);nh.connect(nl);nl.connect(ng);ng.connect(off.destination);
-            src.start();ns.start();
+            src.start();
             const r=await off.startRendering();
             return r.getChannelData(0).slice();
+          }
+          function applyOutputVolume(data){
+            const gain=+$('volume').value/100;
+            if(Math.abs(gain-1)>0.001)for(let i=0;i<data.length;i++)data[i]*=gain;
+            return data;
           }
 
           /* WAV */
@@ -400,9 +481,11 @@ jobs:
 
           function gapSamples(t){
             t=t.trim();
-            if(/[.!?…]$/.test(t))return Math.round(RATE*.48);
-            if(/[,;:]$/.test(t))return Math.round(RATE*.28);
-            return Math.round(RATE*.16);
+            const style=+$('expression').value/100;
+            const scale=0.65+style*0.7;
+            if(/[.!?…]$/.test(t))return Math.round(RATE*.48*scale);
+            if(/[,;:]$/.test(t))return Math.round(RATE*.28*scale);
+            return Math.round(RATE*.16*scale);
           }
           async function blobToBase64(blob){
             const bytes=new Uint8Array(await blob.arrayBuffer());
@@ -460,8 +543,10 @@ jobs:
                   raw=null;
                   let data=decoded.getChannelData(0).slice();
                   decoded=null;
+                  data=shapeVoice(data);
                   data=await applyFx(data);
-                  normalize(data,.9);
+                  normalize(data,.9/(+$('volume').value/100));
+                  applyOutputVolume(data);
                   const partBlob=wav(data,RATE);
                   data=null;
                   const b64=await blobToBase64(partBlob);

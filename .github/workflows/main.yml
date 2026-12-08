@@ -1,4 +1,4 @@
-name: Build APK RadioTTS 2.2
+name: Build APK RadioTTS 2.3
 
 on:
   push:
@@ -367,6 +367,124 @@ jobs:
             return r.arrayBuffer();
           }
 
+          /* ===== подготовка текста перед озвучкой ===== */
+          const PRON=[
+            [/блокбастер/gi,'блокбастэр'],
+            [/сейв/gi,'сэйв'],
+            [/хилить/gi,'хайлить'],
+            [/безкрит/gi,'бескрит']
+          ];
+          const U_M=['ноль','один','два','три','четыре','пять','шесть','семь','восемь','девять','десять','одиннадцать','двенадцать','тринадцать','четырнадцать','пятнадцать','шестнадцать','семнадцать','восемнадцать','девятнадцать'];
+          const TENS=['','','двадцать','тридцать','сорок','пятьдесят','шестьдесят','семьдесят','восемьдесят','девяносто'];
+          const HUND=['','сто','двести','триста','четыреста','пятьсот','шестьсот','семьсот','восемьсот','девятьсот'];
+          const ORD_U=['','первый','второй','третий','четвёртый','пятый','шестой','седьмой','восьмой','девятый','десятый','одиннадцатый','двенадцатый','тринадцатый','четырнадцатый','пятнадцатый','шестнадцатый','семнадцатый','восемнадцатый','девятнадцатый'];
+          const ORD_T={20:'двадцатый',30:'тридцатый',40:'сороковой',50:'пятидесятый',60:'шестидесятый',70:'семидесятый',80:'восьмидесятый',90:'девяностый'};
+          function plural(n,a,b,c){const m=n%100,d=n%10;if(m>=11&&m<=14)return c;if(d===1)return a;if(d>=2&&d<=4)return b;return c}
+          function under1000(n,g){
+            const o=[],h=Math.floor(n/100),r=n%100;
+            const unit=u=>u===1?(g==='f'?'одна':g==='n'?'одно':'один'):u===2?(g==='f'?'две':'два'):U_M[u];
+            if(h)o.push(HUND[h]);
+            if(r>0&&r<20)o.push(unit(r));
+            else if(r>=20){o.push(TENS[Math.floor(r/10)]);if(r%10)o.push(unit(r%10))}
+            return o;
+          }
+          function cardinal(n,g){
+            n=Number(n);
+            if(n===0)return 'ноль';
+            if(n>=1e9)return String(n).split('').map(d=>U_M[+d]).join(' ');
+            const o=[],mil=Math.floor(n/1e6),th=Math.floor(n%1e6/1000),rest=n%1000;
+            if(mil)o.push(...under1000(mil,'m'),plural(mil,'миллион','миллиона','миллионов'));
+            if(th)o.push(...under1000(th,'f'),plural(th,'тысяча','тысячи','тысяч'));
+            if(rest)o.push(...under1000(rest,g));
+            return o.join(' ');
+          }
+          const FEM=/^(секунд|минут|недел|штук|единиц|попыт|атак|клетк|карт|сторон|жизн|волн|ступен|сотн|тысяч)/i;
+          const NEU=/^(очк|умени|окн|мест|слов|действи|зель|комбо|задани|оружи|свойств|состояни)/i;
+          function genderOf(next){
+            if(!next)return {g:'m'};
+            if(FEM.test(next)){
+              const e=next.slice(-1).toLowerCase();
+              return {g:'f',one:e==='у'?'одну':e==='а'?'одна':'одной'};
+            }
+            if(NEU.test(next))return {g:'n'};
+            return {g:'m'};
+          }
+          function numWord(numStr,next){
+            const n=Number(numStr),gi=genderOf(next);
+            let w=cardinal(n,gi.g);
+            if(gi.one&&n%10===1&&n%100!==11&&(n===1))w=w.replace(/одна$/,gi.one);
+            else if(gi.one&&n%10===1&&n%100!==11)w=w.replace(/одна$/,gi.one);
+            return w;
+          }
+          function ordinalBase(n){
+            if(n<20)return ORD_U[n]||null;
+            if(n===100)return 'сотый';
+            if(n>100)return null;
+            if(n%10===0)return ORD_T[n];
+            return TENS[Math.floor(n/10)]+' '+ORD_U[n%10];
+          }
+          function inflectOrd(word,suf){
+            const parts=word.split(' '),last=parts.pop();
+            const end=last.slice(-2),stem=last.slice(0,-2),hard=end!=='ий';
+            const map={
+              'й':last,'ый':last,'ой':last,'ий':last,
+              'я':stem+(hard?'ая':'ья'),'ая':stem+(hard?'ая':'ья'),
+              'е':stem+(hard?'ое':'ье'),'ое':stem+(hard?'ое':'ье'),
+              'го':stem+(hard?'ого':'ьего'),'ого':stem+(hard?'ого':'ьего'),
+              'му':stem+(hard?'ому':'ьему'),'ому':stem+(hard?'ому':'ьему'),
+              'м':stem+(hard?'ом':'ьем'),'ом':stem+(hard?'ом':'ьем'),
+              'ю':stem+(hard?'ую':'ью'),'ую':stem+(hard?'ую':'ью'),
+              'ые':stem+'ые','ых':stem+'ых'
+            };
+            const r=map[suf.toLowerCase()];
+            if(!r)return null;
+            return parts.concat(r).join(' ');
+          }
+          function decimalWords(i,f){
+            const ip=Number(i),fp=Number(f),den=['десят','сот','тысячн'][f.length-1]||null;
+            if(!den||f.length>3)return null;
+            const dens=f.length===1?['десятая','десятых']:f.length===2?['сотая','сотых']:['тысячная','тысячных'];
+            const one=fp%10===1&&fp%100!==11;
+            return cardinal(ip,'f')+' '+(ip%10===1&&ip%100!==11?'целая':'целых')+' '+cardinal(fp,'f')+' '+(one?dens[0]:dens[1]);
+          }
+          function prepareText(text){
+            let t=String(text).replace(/\r/g,'').replace(/\u00a0/g,' ');
+            PRON.forEach(([re,to])=>{t=t.replace(re,to)});
+            /* тысячи с пробелом: 1 000 000 */
+            t=t.replace(/(^|[^\d])(\d{1,3})((?:[ ]\d{3})+)(?!\d)/g,(m,p,a,b)=>p+a+b.replace(/ /g,''));
+            /* дробные проценты: 0,5% */
+            t=t.replace(/(\d+)[,.](\d{1,3})\s?%(\+)?/g,(m,i,f,pl)=>{const d=decimalWords(i,f);return d?d+' процента'+(pl?' и больше':''):m});
+            /* целые проценты: 100%, 50%+ */
+            t=t.replace(/(\d+)\s?%(\+)?/g,(m,n,pl)=>cardinal(n,'m')+' '+plural(Number(n),'процент','процента','процентов')+(pl?' и больше':''));
+            /* порядковые: 10-й, 3-го */
+            t=t.replace(/(\d+)-([а-яё]{1,3})(?![а-яё])/gi,(m,n,suf)=>{
+              const b=ordinalBase(Number(n));if(!b)return m;
+              const r=inflectOrd(b,suf);return r||m;
+            });
+            /* дроби: 1,5 */
+            t=t.replace(/(\d+)[,.](\d{1,3})(?!\d)/g,(m,i,f)=>decimalWords(i,f)||m);
+            /* обычные числа */
+            t=t.replace(/\d+/g,(m,off,str)=>{
+              const nx=str.slice(off+m.length).match(/^\s+([а-яёА-ЯЁ]+)/);
+              return numWord(m,nx?nx[1]:'');
+            });
+            t=t.replace(/\+/g,' плюс ');
+            /* строки: маркеры, тире, точки в конце */
+            t=t.split('\n').map(s=>{
+              s=s.trim();if(!s)return '';
+              s=s.replace(/^[-–—•*·]+\s*/,'');
+              s=s.replace(/\s[—–-]\s/g,', ');
+              if(!/[.!?…:;,]$/.test(s))s+='.';
+              return s;
+            }).join('\n');
+            /* ЗАГЛАВНЫЕ слова в обычные (аббревиатуры без гласных не трогаем) */
+            t=t.replace(/(^|[^А-Яа-яЁё])([А-ЯЁ]+)(?![А-Яа-яЁё])/g,(m,p,w)=>{
+              if(w.length===1||/[АЕЁИОУЫЭЮЯ]/.test(w)&&!/^(ИИ|ОК)$/.test(w))return p+w.toLowerCase();
+              return m;
+            });
+            return t.replace(/[ \t]+/g,' ').replace(/ ([,.;:!?])/g,'$1').replace(/\n{3,}/g,'\n\n').trim();
+          }
+
           /* разбивка текста на куски */
           function chunks(t,max){
             const parts=t.replace(/\r/g,'').split(/(?<=[.!?…\n])/);
@@ -532,7 +650,7 @@ jobs:
             savedCount=0;playingParts=false;
             try{
               if(!Android.beginAudio())throw new Error('Не удалось подготовить папку для фрагментов');
-              const parts=chunks(text,eng==='el'||eng==='edge'?2400:700);
+              const parts=chunks(prepareText(text),eng==='el'||eng==='edge'?2400:700);
               const AC=window.AudioContext||window.webkitAudioContext;
               const ctx=new AC({sampleRate:RATE});
               try{

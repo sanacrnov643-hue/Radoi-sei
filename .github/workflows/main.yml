@@ -1,4 +1,4 @@
-name: Build APK RadioTTS 2.3
+name: Build APK RadioTTS 2.5
 
 on:
   push:
@@ -138,9 +138,30 @@ jobs:
           audio{width:100%;margin-top:10px}
           #st{color:var(--mut);font-size:14px;margin-top:8px;min-height:20px}
           .hide{display:none}
+          .top{display:flex;align-items:center;justify-content:space-between}
+          button.gear{width:auto;margin:0;padding:6px 12px;background:#333;font-size:20px;border-radius:12px}
+          .dnote{font-size:12px;color:var(--mut);margin:8px 0}
+          .drow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #2a2a2a}
+          .dtxt{flex:1;font-size:14px;word-break:break-word}
+          button.dx{width:auto;margin:0;padding:6px 12px;background:#333}
           </style></head>
           <body>
-          <h1>📻 Радио-озвучка</h1>
+          <div class="top"><h1>📻 Радио-озвучка</h1><button id="gear" class="gear" type="button" aria-label="Настройки">⚙️</button></div>
+
+          <div class="card hide" id="dictPanel">
+            <label style="margin-top:0;font-size:15px;color:var(--tx)">Словарь произношения</label>
+            <div class="dnote">Слово слева заменяется на запись справа перед озвучкой. Пиши так, как оно должно звучать, например: блокбастер → блокбастэр. Слово ищется по началу, поэтому «блокбастеров» тоже подхватится.</div>
+            <input type="text" id="dictWord" placeholder="Слово, как в тексте">
+            <input type="text" id="dictTo" placeholder="Как читать" style="margin-top:8px">
+            <label style="display:flex;gap:8px;align-items:center;color:var(--tx)"><input type="checkbox" id="dictWhole"> Только слово целиком</label>
+            <button type="button" id="dictAdd">Добавить</button>
+            <div id="dictMsg" class="dnote"></div>
+            <div id="dictList"></div>
+            <button type="button" class="sec" id="dictPreviewBtn">Показать, как прочитается текст</button>
+            <textarea id="dictPreview" class="hide" readonly></textarea>
+            <button type="button" class="sec" id="dictReset">Вернуть стандартный словарь</button>
+            <button type="button" class="sec" id="dictClose">Закрыть</button>
+          </div>
 
           <div class="card">
             <label>Текст</label>
@@ -168,11 +189,8 @@ jobs:
                 <option value="calm">Спокойная</option>
                 <option value="energetic">Энергичная</option>
               </select>
-              <label>Скорость речи</label>
-              <input type="range" id="edgeRate" min="-20" max="20" step="1" value="0">
-              <label>Высота голоса</label>
-              <input type="range" id="edgePitch" min="-10" max="10" step="1" value="0">
-              <div style="font-size:12px;color:var(--mut);margin-top:8px">Подача задаёт скорость и высоту в допустимых пределах. Реальные эмоциональные возможности зависят от выбранного голоса.</div>
+              <div style="display:none"><input type="range" id="edgeRate" value="0"><input type="range" id="edgePitch" value="0"></div>
+              <div style="font-size:12px;color:var(--mut);margin-top:8px">Подача выставляет ползунки в «Управлении голосом» ниже. Сервер получает обычный текст, всё остальное делается в приложении.</div>
             </div>
 
             <div id="bAnd">
@@ -197,9 +215,9 @@ jobs:
           <div class="card">
             <label>Управление голосом</label>
             <label>Скорость речи: <span id="speedVal">1.00×</span></label>
-            <input type="range" id="speed" min="0.80" max="1.20" step="0.01" value="1">
+            <input type="range" id="speed" min="0.60" max="1.50" step="0.01" value="1">
             <label>Высота голоса: <span id="toneVal">0</span> полутона</label>
-            <input type="range" id="tonePitch" min="-4" max="4" step="0.5" value="0">
+            <input type="range" id="tonePitch" min="-6" max="6" step="0.5" value="0">
             <label>Громкость: <span id="volumeVal">100%</span></label>
             <input type="range" id="volume" min="50" max="150" step="5" value="100">
             <label>Чёткость речи: <span id="clarityVal">50%</span></label>
@@ -208,16 +226,16 @@ jobs:
             <input type="range" id="warmth" min="0" max="100" step="5" value="50">
             <label>Выразительность и паузы: <span id="expressionVal">50%</span></label>
             <input type="range" id="expression" min="0" max="100" step="5" value="50">
-            <div style="font-size:12px;color:var(--mut);margin-top:8px">Скорость и высота обрабатываются отдельно. Выразительность меняет динамику и паузы; настоящие эмоциональные интонации зависят от возможностей выбранного TTS-голоса.</div>
+            <div style="font-size:12px;color:var(--mut);margin-top:8px">Все ползунки меняют звук уже после ответа сервера, прямо в приложении. Выразительность меняет динамику и паузы; настоящие эмоциональные интонации зависят от возможностей выбранного TTS-голоса.</div>
           </div>
 
           <div class="card">
             <label>Эффект</label>
             <div class="chips" id="chips"></div>
             <label>Хрип</label>
-            <input type="range" id="dist" min="0" max="1" step="0.05" value="0.45">
+            <input type="range" id="dist" min="0" max="1" step="0.05" value="0.15">
             <label>Шум и потрескивание</label>
-            <input type="range" id="noise" min="0" max="1" step="0.05" value="0.35">
+            <input type="range" id="noise" min="0" max="1" step="0.05" value="0.15">
           </div>
 
           <button id="go">Озвучить</button>
@@ -229,13 +247,16 @@ jobs:
 
           <script>
           const $=id=>document.getElementById(id);
-          const PRE={radio:{hp:350,lp:3200,dist:.45,noise:.35},phone:{hp:400,lp:3400,dist:.12,noise:.15},walkie:{hp:550,lp:2600,dist:.8,noise:.5},none:null};
+          const PRE={radio:{hp:350,lp:3200,dist:.15,noise:.15},phone:{hp:400,lp:3400,dist:.05,noise:.08},walkie:{hp:550,lp:2600,dist:.3,noise:.3},none:null};
           const NAMES=[['radio','Радио'],['phone','Телефон'],['walkie','Рация'],['none','Без эффекта']];
           const RATE=24000;
           let preset='radio',lastBlob=null,uid=0;const pend={};
 
           function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
           function st(t){$('st').textContent=t}
+
+          /* новые умолчания: один раз сбрасываем старые сохранённые значения */
+          try{if(localStorage.getItem('s_ver')!=='24'){['dist','noise','speed','tonePitch','expression','volume','clarity','warmth'].forEach(k=>localStorage.removeItem('s_'+k));localStorage.setItem('s_ver','24')}}catch(e){}
 
           /* сохранение настроек */
           ['eng','key','vid','stab','rate','pitch','dist','noise','edgeUrl','edgeRate','edgePitch','delivery','speed','tonePitch','volume','clarity','warmth','expression'].forEach(id=>{
@@ -345,6 +366,13 @@ jobs:
           $('loadEdge').onclick=loadEdgeVoices;
           $('edgeUrl').addEventListener('change',()=>{if($('eng').value==='edge')loadEdgeVoices()});
           $('edgeVoice').addEventListener('change',()=>ls('s_edgeVoice',$('edgeVoice').value));
+          const DELIV={news:{speed:1,tone:0,warmth:50,expression:50},warm:{speed:.96,tone:-.5,warmth:65,expression:55},calm:{speed:.92,tone:-.5,warmth:60,expression:35},energetic:{speed:1.06,tone:.5,warmth:45,expression:70}};
+          $('delivery').addEventListener('change',()=>{
+            const d=DELIV[$('delivery').value];if(!d)return;
+            $('speed').value=d.speed;$('tonePitch').value=d.tone;$('warmth').value=d.warmth;$('expression').value=d.expression;
+            ['speed','tonePitch','warmth','expression'].forEach(k=>ls('s_'+k,$(k).value));
+            updateVoiceLabels();
+          });
 
           function edgeDelivery(){
             const presets={
@@ -361,19 +389,26 @@ jobs:
             const d=edgeDelivery();
             const r=await fetch(base+'/synthesize',{
               method:'POST',headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({text,voice,rate:(d.rate>=0?'+':'')+d.rate+'%',pitch:(d.pitch>=0?'+':'')+d.pitch+'Hz'})
+              body:JSON.stringify({text,voice,rate:'+0%',pitch:'+0Hz'})
             });
             if(!r.ok){let m='';try{m=(await r.text()).slice(0,200)}catch(e){}throw new Error('Edge TTS '+r.status+' '+m)}
             return r.arrayBuffer();
           }
 
           /* ===== подготовка текста перед озвучкой ===== */
-          const PRON=[
-            [/блокбастер/gi,'блокбастэр'],
-            [/сейв/gi,'сэйв'],
-            [/хилить/gi,'хайлить'],
-            [/безкрит/gi,'бескрит']
-          ];
+          const DICT_DEFAULT=[['блокбастер','блокбастэр',0],['сейв','сэйв',0],['хилить','хайлить',0],['безкрит','бескрит',0]];
+          function loadDict(){try{const r=localStorage.getItem('dict_v1');if(r!==null){const a=JSON.parse(r);if(Array.isArray(a))return a}}catch(e){}return DICT_DEFAULT.map(x=>x.slice())}
+          let DICT=loadDict();
+          function saveDict(){try{localStorage.setItem('dict_v1',JSON.stringify(DICT))}catch(e){}}
+          function escRe(x){return x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}
+          function applyDict(t){
+            DICT.forEach(([w,to,whole])=>{
+              if(!w)return;
+              const re=new RegExp('(^|[^А-Яа-яЁёA-Za-z0-9])'+escRe(w)+(whole?'(?![А-Яа-яЁёA-Za-z0-9])':''),'gi');
+              t=t.replace(re,(m,p)=>p+to);
+            });
+            return t;
+          }
           const U_M=['ноль','один','два','три','четыре','пять','шесть','семь','восемь','девять','десять','одиннадцать','двенадцать','тринадцать','четырнадцать','пятнадцать','шестнадцать','семнадцать','восемнадцать','девятнадцать'];
           const TENS=['','','двадцать','тридцать','сорок','пятьдесят','шестьдесят','семьдесят','восемьдесят','девяносто'];
           const HUND=['','сто','двести','триста','четыреста','пятьсот','шестьсот','семьсот','восемьсот','девятьсот'];
@@ -449,7 +484,7 @@ jobs:
           }
           function prepareText(text){
             let t=String(text).replace(/\r/g,'').replace(/\u00a0/g,' ');
-            PRON.forEach(([re,to])=>{t=t.replace(re,to)});
+            t=applyDict(t);
             /* тысячи с пробелом: 1 000 000 */
             t=t.replace(/(^|[^\d])(\d{1,3})((?:[ ]\d{3})+)(?!\d)/g,(m,p,a,b)=>p+a+b.replace(/ /g,''));
             /* дробные проценты: 0,5% */
@@ -498,54 +533,41 @@ jobs:
           }
 
           /* эффект радио */
-          function curve(a){const n=1024,c=new Float32Array(n),k=1+a*40;for(let i=0;i<n;i++){const x=i*2/n-1;c[i]=Math.tanh(k*x)/Math.tanh(k)}return c}
+          function curve(a){const n=1024,c=new Float32Array(n),k=1+a*12;for(let i=0;i<n;i++){const x=i*2/n-1;c[i]=Math.tanh(k*x)/Math.tanh(k)}return c}
           function normalize(d,peak){let m=0;for(let i=0;i<d.length;i++){const a=Math.abs(d[i]);if(a>m)m=a}if(m>0){const g=peak/m;for(let i=0;i<d.length;i++)d[i]*=g}return d}
-          /* Изменение темпа с сохранением высоты: WSOLA */
+          /* Изменение темпа с сохранением высоты: WSOLA, стык подбирается по нормированной корреляции */
           function timeStretch(input,factor){
-            if(Math.abs(factor-1)<0.002||input.length<=512)return input;
-            const frame=512,overlap=256,hop=256,search=48;
+            if(Math.abs(factor-1)<0.002||input.length<=4096)return input;
+            const frame=1024,overlap=512,hop=overlap,search=220;
             const target=Math.max(1,Math.round(input.length*factor));
-            const out=new Float32Array(target+frame);
-            const first=Math.min(frame,input.length);
-            out.set(input.subarray(0,first),0);
-            let previous=0;
+            const out=new Float32Array(target+frame*2);
+            out.set(input.subarray(0,frame),0);
             for(let outPos=hop;outPos<target;outPos+=hop){
-              const expected=Math.round(previous+hop/factor);
-              const lo=Math.max(0,expected-search);
-              const hi=Math.min(input.length-frame,expected+search);
-              let best=Math.max(0,Math.min(input.length-frame,expected));
-              let bestScore=-Infinity;
-              for(let candidate=lo;candidate<=hi;candidate+=2){
-                let score=0;
-                for(let j=0;j<overlap;j+=4)score+=out[outPos+j]*input[candidate+j];
-                if(score>bestScore){bestScore=score;best=candidate}
+              const nominal=Math.round(outPos/factor);
+              const hi=Math.min(input.length-frame,nominal+search);
+              let lo=Math.max(0,nominal-search);if(lo>hi)lo=hi;
+              let best=lo,bestScore=-Infinity;
+              for(let c=lo;c<=hi;c+=2){
+                let dot=0,en=1e-9;
+                for(let j=0;j<overlap;j+=2){const b=input[c+j];dot+=out[outPos+j]*b;en+=b*b}
+                const sc=dot/Math.sqrt(en);
+                if(sc>bestScore){bestScore=sc;best=c}
               }
-              for(let j=0;j<overlap&&outPos+j<out.length;j++){
-                const a=j/overlap;
-                out[outPos+j]=out[outPos+j]*(1-a)+input[best+j]*a;
-              }
-              const tail=Math.min(frame-overlap,out.length-(outPos+overlap));
-              if(tail>0)out.set(input.subarray(best+overlap,best+overlap+tail),outPos+overlap);
-              previous=best;
+              for(let j=0;j<overlap;j++){const a=j/overlap;out[outPos+j]=out[outPos+j]*(1-a)+input[best+j]*a}
+              out.set(input.subarray(best+overlap,best+frame),outPos+overlap);
             }
             return out.slice(0,target);
           }
-          function resamplePitch(input,semitones){
-            if(Math.abs(semitones)<0.01)return input;
-            const factor=Math.pow(2,semitones/12);
-            const len=Math.max(1,Math.round(input.length/factor));
-            const out=new Float32Array(len);
-            for(let i=0;i<len;i++){
-              const x=i*factor, a=Math.min(input.length-1,Math.floor(x)), b=Math.min(input.length-1,a+1), f=x-a;
-              out[i]=input[a]*(1-f)+input[b]*f;
-            }
-            return timeStretch(out,factor);
-          }
+          /* Скорость и высота за один проход, чтобы не накапливать искажения */
           function shapeVoice(data){
-            const speed=+$('speed').value;
-            let out=timeStretch(data,1/speed);
-            out=resamplePitch(out,+$('tonePitch').value);
-            return out;
+            const speed=+$('speed').value,semi=+$('tonePitch').value;
+            let x=data,stretch=1/speed;
+            if(Math.abs(semi)>=0.01){
+              const f=Math.pow(2,semi/12),len=Math.max(1,Math.round(data.length/f)),r=new Float32Array(len);
+              for(let i=0;i<len;i++){const q=i*f,a=Math.min(data.length-1,Math.floor(q)),b=Math.min(data.length-1,a+1),fr=q-a;r[i]=data[a]*(1-fr)+data[b]*fr}
+              x=r;stretch=stretch*f;
+            }
+            return timeStretch(x,stretch);
           }
           async function applyFx(data){
             const p=PRE[preset];
@@ -557,17 +579,17 @@ jobs:
             const src=off.createBufferSource();src.buffer=buf;
             const f=(type,fr,q,g)=>{const x=off.createBiquadFilter();x.type=type;x.frequency.value=fr;if(q)x.Q.value=q;if(g!==undefined)x.gain.value=g;return x};
             let node=src;
-            if(p){const hp=f('highpass',p.hp,.8),lp=f('lowpass',p.lp,.8),pk=f('peaking',1400,1,3);node.connect(hp);hp.connect(pk);pk.connect(lp);node=lp;}
+            if(p){const hp=f('highpass',p.hp,.8),lp=f('lowpass',p.lp,.8),pk=f('peaking',1400,1,2);node.connect(hp);hp.connect(pk);pk.connect(lp);node=lp;}
             const low=f('lowshelf',180,0,warmth*7);node.connect(low);node=low;
             const high=f('highshelf',3200,0,clarity*8);node.connect(high);node=high;
             const presence=f('peaking',2600,1.1,clarity*3);node.connect(presence);node=presence;
             if(p&&+$('dist').value>0){const ws=off.createWaveShaper();ws.curve=curve(+$('dist').value);ws.oversample='2x';node.connect(ws);node=ws;}
             const comp=off.createDynamicsCompressor();
-            comp.threshold.value=-24-expression*12;comp.ratio.value=2+expression*5;comp.attack.value=.004;comp.release.value=.12+expression*.12;
+            comp.threshold.value=-18-expression*10;comp.ratio.value=1.5+expression*3.5;comp.attack.value=.008;comp.release.value=.2+expression*.1;
             node.connect(comp);comp.connect(off.destination);
             if(p&&+$('noise').value>0){
               const nb=off.createBuffer(1,data.length,RATE),nd=nb.getChannelData(0);
-              for(let i=0;i<nd.length;i++){nd[i]=Math.random()*2-1;if(Math.random()<0.0002)nd[i]+=(Math.random()<.5?-1:1)*(2+Math.random()*4)}
+              for(let i=0;i<nd.length;i++){nd[i]=Math.random()*2-1;if(Math.random()<0.0002)nd[i]+=(Math.random()<.5?-1:1)*(2+Math.random()*2)}
               const ns=off.createBufferSource();ns.buffer=nb;
               const nh=f('highpass',300,.7),nl=f('lowpass',3800,.7),ng=off.createGain();
               ng.gain.value=+$('noise').value*0.12;ns.connect(nh);nh.connect(nl);nl.connect(ng);ng.connect(off.destination);ns.start();
@@ -636,6 +658,40 @@ jobs:
             }catch(e){st('Ошибка сборки: '+(e.message||e))}
           };
 
+          /* словарь произношения: интерфейс */
+          function drawDict(){
+            const box=$('dictList');box.innerHTML='';
+            if(!DICT.length){box.innerHTML='<div class="dnote">Словарь пуст</div>';return}
+            DICT.forEach((e,i)=>{
+              const row=document.createElement('div');row.className='drow';
+              const t=document.createElement('div');t.className='dtxt';
+              t.textContent=e[0]+' → '+e[1]+(e[2]?'  (целиком)':'');
+              const x=document.createElement('button');x.type='button';x.className='dx';x.textContent='✕';
+              x.onclick=()=>{DICT.splice(i,1);saveDict();drawDict()};
+              row.appendChild(t);row.appendChild(x);box.appendChild(row);
+            });
+          }
+          $('gear').onclick=()=>{
+            $('dictPanel').classList.toggle('hide');
+            if(!$('dictPanel').classList.contains('hide'))drawDict();
+          };
+          $('dictClose').onclick=()=>$('dictPanel').classList.add('hide');
+          $('dictAdd').onclick=()=>{
+            const w=$('dictWord').value.trim(),to=$('dictTo').value.trim();
+            if(!w||!to){$('dictMsg').textContent='Заполни оба поля';return}
+            const item=[w,to,$('dictWhole').checked?1:0];
+            const i=DICT.findIndex(e=>String(e[0]).toLowerCase()===w.toLowerCase());
+            if(i>=0)DICT[i]=item;else DICT.push(item);
+            saveDict();$('dictWord').value='';$('dictTo').value='';
+            $('dictMsg').textContent=i>=0?'Запись обновлена':'Добавлено';drawDict();
+          };
+          $('dictReset').onclick=()=>{DICT=DICT_DEFAULT.map(x=>x.slice());saveDict();$('dictMsg').textContent='Стандартный словарь восстановлен';drawDict()};
+          $('dictPreviewBtn').onclick=()=>{
+            const t=$('txt').value.trim();
+            if(!t){$('dictMsg').textContent='Сначала вставь текст в главное поле';return}
+            $('dictPreview').value=prepareText(t);$('dictPreview').classList.remove('hide');
+          };
+
           /* главная кнопка */
           $('go').onclick=async()=>{
             const text=$('txt').value.trim();
@@ -663,7 +719,7 @@ jobs:
                   decoded=null;
                   data=shapeVoice(data);
                   data=await applyFx(data);
-                  normalize(data,.9/(+$('volume').value/100));
+                  normalize(data,.6);
                   applyOutputVolume(data);
                   const partBlob=wav(data,RATE);
                   data=null;
